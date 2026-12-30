@@ -10,6 +10,14 @@ from mcp_ssh.session import Request
 from mcp_ssh.terminal import Terminal, escape, frame
 
 
+def read_all(fd):
+    """Everything shown on the terminal: it can arrive in pieces, so read until it goes quiet."""
+    data = b""
+    while select.select([fd], [], [], 0.3)[0]:
+        data += os.read(fd, 65536)
+    return data.decode()
+
+
 def test_ordinary_text_is_unchanged():
     assert escape("ls -la | grep 'é日本' > \"$x\" \\x1b") == "ls -la | grep 'é日本' > \"$x\" \\x1b"
 
@@ -41,7 +49,7 @@ def test_root_requests_are_white_on_red(monkeypatch):
     async def shown(request):
         terminal.requested(request)
         await terminal.approve(request, 0.01)
-        return os.read(master, 65536).decode()
+        return read_all(master)
 
     try:
         assert asyncio.run(shown(Request("1", "id", 5, sudo=True))).count(badge) == 2
@@ -79,7 +87,7 @@ def test_review_display(monkeypatch, outcome):
 
     try:
         asyncio.run(show())
-        text = os.read(master, 65536).decode().replace("\r\n", "\n")
+        text = read_all(master).replace("\r\n", "\n")
     finally:
         os.close(master)
         os.close(slave)
@@ -132,10 +140,7 @@ def test_consensus_display(monkeypatch):
 
     try:
         asyncio.run(show())
-        data = b""
-        while select.select([master], [], [], 0.3)[0]:  # it can arrive in pieces
-            data += os.read(master, 65536)
-        text = data.decode()
+        text = read_all(master)
     finally:
         os.close(master)
         os.close(slave)
