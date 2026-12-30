@@ -1,7 +1,9 @@
 import asyncio
+import json
 import os
 import shutil
 import socket
+import sys
 import threading
 from types import SimpleNamespace
 
@@ -152,3 +154,62 @@ def make_runner(ssh_server, tmp_path):
         )
 
     return make
+
+
+# Stands in for Claude Code. It records how it was started and answers as `answer.json` says.
+FAKE_CLAUDE = """#!{python}
+import json, os, pathlib, subprocess, sys, time
+here = pathlib.Path(__file__).parent
+if sys.argv[1:] == ["--version"]:
+    print((here / "version").read_text())
+    sys.exit()
+packet = sys.stdin.read()
+request = json.loads(packet)
+with open(here / "calls.jsonl", "a") as log:
+    log.write(json.dumps(dict(
+        argv=sys.argv[1:], env=dict(os.environ), packet=request, pid=os.getpid(),
+        cwd=os.getcwd(), files=os.listdir())) + "\\n")
+answer = json.loads((here / "answer.json").read_text())
+if "raw" in answer:
+    print(answer["raw"])
+    sys.exit()
+if answer.get("sleep"):
+    child = subprocess.Popen(["sleep", "60"])
+    (here / "child").write_text(str(child.pid))
+    time.sleep(60)
+verdict = dict(
+    version=1, request_id=request["request_id"], decision="PASS", risk="low",
+    mission_fit="aligned", privilege="justified" if request["sudo"] else "ordinary",
+    effects=["file_read"], description_match="consistent", summary="Looks harmless.",
+    uncertainties=[])
+verdict.update(answer.get("verdict", dict()))
+def show(**event):
+    print(json.dumps(event))
+show(type="system", subtype="init", tools=answer.get("tools", ["StructuredOutput"]),
+     mcp_servers=[])
+show(type="assistant", message=dict(content=[
+    dict(type="tool_use", name=answer.get("used", "StructuredOutput"), input=verdict)]))
+show(type="result", subtype="success", is_error=answer.get("is_error", False),
+     structured_output=verdict)
+sys.exit(answer.get("exit", 0))
+"""
+
+
+@pytest.fixture
+def fake_claude(tmp_path):
+    directory = tmp_path / "fake-claude"
+    directory.mkdir()
+    program = directory / "claude"
+    program.write_text(FAKE_CLAUDE.replace("{python}", sys.executable))
+    program.chmod(0o755)
+    (directory / "version").write_text("2.1.358 (Claude Code)")
+
+    def answer(**settings):
+        (directory / "answer.json").write_text(json.dumps(settings))
+
+    def calls():
+        log = directory / "calls.jsonl"
+        return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+    answer()
+    return SimpleNamespace(dir=directory, path=program, answer=answer, calls=calls)

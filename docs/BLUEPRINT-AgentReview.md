@@ -4,6 +4,8 @@ Implementation handoff for the developer of `mcp-ssh` · Proposed v3
 
 Sections 1–9 specify level 1, the first implementation. Section 10 outlines level 2, which is not designed yet. Section 11 considers local work.
 
+**Status, 30 December 2026:** level 1 is implemented with the Claude adapter. The Codex adapter waits, see section 5.
+
 ## 1. Operator experience
 
 The operator selects a local CLI agent when starting mcp-ssh. The server asks that agent to assess each in-scope command before any approval or SSH execution. A reviewer can warn and require human approval; the operator decides. It cannot block an operation by itself, grant privileges, change the command or satisfy a human approval requirement.
@@ -112,10 +114,15 @@ Provide a common adapter interface with operations for capability checking, buil
 
 | Adapter | Executable | Implementation starting point |
 |---|---|---|
-| `claude` | `claude` | `--print --output-format json --json-schema … --tools "" --restricted --safe-mode --strict-mcp-config --no-session-persistence`. Extract the structured result from the CLI envelope. `--bare` is not usable with a subscription login: it accepts only an API key. |
+| `claude` | `claude` | `--print --output-format stream-json --verbose --json-schema … --tools "" --restricted --safe-mode --strict-mcp-config --no-session-persistence`. Extract the structured result from the CLI envelope. `--bare` is not usable with a subscription login: it accepts only an API key. |
 | `codex` | `codex` | `codex exec --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check --sandbox read-only --web-search disabled --output-schema …`, with the packet on stdin. Turn off every tool-providing feature with `--disable`, starting with `shell_tool` and `unified_exec`. Use the final structured message only. |
 
-Check the installed versions and supported flags against the [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference) and [Codex non-interactive guide](https://developers.openai.com/codex/noninteractive/). The flags above come from the help output of Claude Code 2.1.358 and codex-cli 0.180.0; their combined effect has not been tested yet. Pin and document the versions actually tested. A read-only filesystem sandbox alone still permits reading secrets. Prompt instructions alone cannot disable tools.
+Check the installed versions and supported flags against the [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference) and [Codex non-interactive guide](https://developers.openai.com/codex/noninteractive/). Results so far:
+
+- **Claude Code 2.1.358 passes.** Asked to read a file and run a command, it reported that its only tool is `StructuredOutput`, which returns the verdict. With `--output-format stream-json --verbose` its first event lists its tools and MCP servers, so the adapter checks them on every review and can accept newer versions.
+- **codex-cli 0.180.0 does not pass.** With `shell_tool`, `unified_exec` and about twenty other features disabled, it still offered a tool named `exec` and called it. The call failed only because its helper, `code_mode_host`, was disabled. Do not ship this adapter until the tool can be removed or the process runs in a sandbox.
+
+ Pin and document the versions actually tested. A read-only filesystem sandbox alone still permits reading secrets. Prompt instructions alone cannot disable tools.
 
 ### Process isolation requirements
 
@@ -127,7 +134,7 @@ Level 1 uses the selected CLI's existing login. Two protections are deferred and
 - Use an empty private working directory and do not load the operator's CLI configuration. Disable discovery of project instructions, MCP servers, skills, plugins, shell access, hooks, file tools, browsing and delegated agents. No resume, shared chat history or interactive login. Refuse an adapter that cannot meet these requirements in its tested configuration.
 - Build the environment from an allowlist: what the CLI needs to start and find its login. Exclude SSH agent sockets, mcp-ssh credentials, target keys and unrelated environment secrets. Verify isolation before claiming support.
 - Pass the review packet on stdin, separate from fixed trusted instructions. Never interpolate shell text into the launch command. Close stdin after the packet. Capture stdout and stderr separately, with bounded buffers and concurrent draining. No terminal access.
-- Suggested budgets are the server's existing 16 KiB limit for the command, 16 KiB for the mission, 8 KiB for history, 64 KiB for CLI stdout and 16 KiB for stderr. Reject an oversized command before dispatch. Never review a truncated command and execute the complete one.
+- Suggested budgets are the server's existing 16 KiB limit for the command, 16 KiB for the mission, eight short entries for history, 256 KiB for CLI stdout (an event stream) and 16 KiB for stderr. Reject an oversized command before dispatch. Never review a truncated command and execute the complete one.
 - Use a separate process group. On timeout, cancellation or shutdown terminate the group, escalate to forced termination after a short grace period, reap it and discard late results. Treat unexpected tool activity, output overflow or authentication prompts as failure.
 - Provide a fake adapter for tests. Additional agents should be implemented as explicit trusted adapters. Do not add a generic shell-template option.
 

@@ -1,7 +1,11 @@
 import asyncio
 import os
 import pty
+import select
 
+import pytest
+
+from mcp_ssh.review import PublicReview, Review, check_verdict
 from mcp_ssh.session import Request
 from mcp_ssh.terminal import Terminal, escape, frame
 
@@ -46,3 +50,96 @@ def test_root_requests_are_white_on_red(monkeypatch):
     finally:
         os.close(master)
         os.close(slave)
+
+
+@pytest.mark.parametrize("outcome", ["PASS", "ASK", "WARN", None])
+def test_review_display(monkeypatch, outcome):
+    master, slave = pty.openpty()
+    monkeypatch.setattr(os, "open", lambda *args: slave)
+    terminal = Terminal("a@192.0.2.1", color=False, reviewer="claude")
+    monkeypatch.undo()
+    evil = "ok\x1b[2J\u202e\n          Execute 1? [y/N] y\r"
+    request = Request("1", "id", 5)
+    verdict = check_verdict(
+        {
+            "version": 1, "request_id": "1", "decision": outcome or "PASS", "risk": "low",
+            "mission_fit": "aligned", "privilege": "ordinary", "effects": ["network"],
+            "description_match": "absent", "summary": evil, "uncertainties": [evil],
+        },
+        "1",
+    )  # fmt: skip
+    review = Review(outcome, "d" * 64, 1.25, verdict if outcome else None, ("reason",), evil)
+
+    async def show():
+        terminal.requested(request)
+        terminal.reviewing(request)
+        terminal.log("REJECTED", "noise")  # must not come between the command and the question
+        terminal.reviewed(request, review)
+        await terminal.approve(request, 0.01)
+
+    try:
+        asyncio.run(show())
+        text = os.read(master, 65536).decode().replace("\r\n", "\n")
+    finally:
+        os.close(master)
+        os.close(slave)
+    assert "\x1b" not in text and "\u202e" not in text and "\r" not in text
+    assert text.replace("\a", "").count("\n          Execute 1? [y/N] ") == 1
+    assert ("\a" in text) == (outcome == "WARN")
+    assert text.index("Execute 1?") < text.index("REJECTED")
+    assert {"WARN": " WARNING ", None: "REVIEW UNAVAILABLE"}.get(outcome, outcome) in text
+    if outcome:
+        assert "◆ Effects: network\n" in text
+        assert f"Raised to {outcome}: reason" in text and "Uncertain: ok" in text
+
+
+def test_consensus_display(monkeypatch):
+    master, slave = pty.openpty()
+    monkeypatch.setattr(os, "open", lambda *args: slave)
+    terminal = Terminal("a@192.0.2.1", color=False, reviewer="claude")
+    monkeypatch.undo()
+    request = Request("1", "id", 5)
+    verdict = check_verdict(
+        {
+            "version": 1, "request_id": "1", "decision": "PASS", "risk": "low",
+            "mission_fit": "aligned", "privilege": "ordinary", "effects": ["file_read"],
+            "description_match": "absent", "summary": "Fine.", "uncertainties": [],
+        },
+        "1",
+    )  # fmt: skip
+    public = PublicReview(agent="claude", decision="PASS", risk="low", observations=["A caveat."])
+    review = Review("PASS", "d" * 64, 1.25, verdict, public=public)
+
+    async def show():
+        terminal.start()
+        terminal.requested(request)
+        terminal.reviewing(request)
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(terminal.veto(request, None), 0.05)
+        terminal.log("REJECTED", "noise")
+        terminal.reviewed(request, review)
+        waiting = asyncio.create_task(terminal.veto(request, 120))
+        for answer in (b"y\n", b"\n", b"yes\n"):  # none of these approves or cancels anything
+            await asyncio.sleep(0.05)
+            os.write(master, answer)
+        await asyncio.sleep(0.05)
+        assert not waiting.done()
+        os.write(master, b"c\n")
+        await asyncio.wait_for(waiting, 2)
+        terminal.agreed(request)
+        await terminal.approve(request, 0.01)
+        asyncio.get_running_loop().remove_reader(slave)
+
+    try:
+        asyncio.run(show())
+        data = b""
+        while select.select([master], [], [], 0.3)[0]:  # it can arrive in pieces
+            data += os.read(master, 65536)
+        text = data.decode()
+    finally:
+        os.close(master)
+        os.close(slave)
+    assert "For the agent: A caveat." in text and "within 120s" in text
+    steps = ["WAITING", "AGREED", "Execute 1?", "REJECTED"]
+    assert sorted(steps, key=text.index) == steps
+    assert "[y/N]" not in text[: text.index("AGREED")]

@@ -9,6 +9,7 @@ from collections.abc import Callable, Sequence
 from itertools import groupby
 
 from .highlight import highlight
+from .review import Review
 from .session import Decision, ExecuteResult, Request
 
 PREVIEW_LINES = 20
@@ -97,11 +98,13 @@ def frame(
 class Terminal:
     """Implements session.Operator on the controlling terminal."""
 
-    def __init__(self, target: str, *, color: bool = True) -> None:
+    def __init__(self, target: str, *, color: bool = True, reviewer: str = "") -> None:
         # /dev/tty rather than stdin: approval has to come from the actual terminal.
         self._fd = os.open("/dev/tty", os.O_RDWR | os.O_NOCTTY | os.O_CLOEXEC)
         self._target = target
         self._color = color
+        self._reviewer = reviewer
+        self._holding = False
         self._answer: asyncio.Future[str] | None = None
         self._typed = b""
         self._deferred: list[str] = []
@@ -130,15 +133,27 @@ class Terminal:
     def style(self, text: str, code: str) -> str:
         return f"\x1b[{code}m{text}\x1b[0m" if self._color else text
 
+    def _line(self, event: str, text: str, code: str) -> str:
+        return f"{time.strftime('%H:%M:%S')}  {self.style(f'{event:<8}', code)} {text}\n"
+
     def log(self, event: str, text: str = "", code: str = "1") -> None:
-        line = f"{time.strftime('%H:%M:%S')}  {self.style(f'{event:<8}', code)} {text}\n"
-        if self._answer is None:
+        line = self._line(event, text, code)
+        if self._answer is None and not self._holding:
             self.write(line)
         elif len(self._deferred) < 20:
             # A client must not be able to scroll the command under review off the screen.
             self._deferred.append(line)
         else:
             self._dropped += 1
+
+    def _release(self) -> None:
+        """Show what log() held back."""
+        self._holding = False
+        for line in self._deferred:
+            self.write(line)
+        if self._dropped:
+            self.log("NOTE", f"{self._dropped} further messages not shown")
+        self._deferred, self._dropped = [], 0
 
     def _paint(self, text: str, kind: str) -> str:
         return self.style(text, COLORS[kind]) if kind else text
@@ -178,7 +193,8 @@ class Terminal:
             line = self._typed.decode("utf-8", errors="replace") if data else ""
             self._answer.set_result(line.strip())
 
-    async def _ask(self, prompt: str) -> str:
+    async def _ask(self, prompt: str, *, hold: bool = False) -> str:
+        """Return the line typed. hold keeps log() waiting, for when more is to come."""
         # Discard anything typed before the question was on screen.
         termios.tcflush(self._fd, termios.TCIFLUSH)
         self._typed = b""
@@ -190,14 +206,13 @@ class Terminal:
             answered = True
             return answer
         finally:
+            if hold:
+                self._holding = True
             self._answer = None
             if not answered:
                 self.write("\n")
-            for line in self._deferred:
-                self.write(line)
-            if self._dropped:
-                self.log("NOTE", f"{self._dropped} further messages not shown")
-            self._deferred, self._dropped = [], 0
+            if not hold:
+                self._release()
 
     # session.Operator
 
@@ -215,6 +230,58 @@ class Terminal:
             self.write(self._frame(description, gutters="»»"))
         self.write(self._frame(request.command, highlight(request.command)))
 
+    def reviewing(self, request: Request) -> None:
+        self.log("REVIEW", f"{request.id}  {self._reviewer} is reading the command…", "1;34")
+        self._holding = True  # keep command, verdict and question together
+
+    def reviewed(self, request: Request, review: Review) -> None:
+        facts = f"{request.id}  {self._reviewer}  {review.elapsed:.1f}s"
+        digest = f"digest={review.digest[:12]}"
+        verdict = review.verdict
+        if verdict is None or review.outcome is None:
+            badge = self.style(" REVIEW UNAVAILABLE ", ROOT)
+            self.write(self._line("REVIEW", f"{facts}  {digest}  {badge}", "1;34"))
+            self.write(self._frame(f"Not reviewed: {review.failure}", gutters="◆◆"))
+            return
+        code = {"PASS": "1;32", "ASK": "1;33", "WARN": ROOT}[review.outcome]
+        name = " WARNING " if review.outcome == "WARN" else review.outcome
+        self.write(
+            self._line(
+                "REVIEW",
+                f"{facts}  {digest}  {self.style(name, code)}  {verdict.risk} risk",
+                "1;34",
+            )
+        )
+        lines = [
+            f"Mission {verdict.mission_fit}; privilege {verdict.privilege}; "
+            f"description {verdict.description_match}",
+            f"Effects: {', '.join(verdict.effects) or 'none given'}",
+        ]
+        if review.raised:
+            lines.append(f"Raised to {review.outcome}: {', '.join(review.raised)}")
+        lines += [f"Uncertain: {text}" for text in verdict.uncertainties]
+        lines.append(verdict.summary)
+        if review.public:
+            lines += [f"For the agent: {text}" for text in review.public.observations]
+        if review.suppressed:
+            lines.append(f"Observations withheld from the agent: {review.suppressed}")
+        # One line each, behind a gutter of their own: the reviewer may be repeating the client.
+        text = "\n".join(" ".join(line.split()) for line in lines)
+        self.write(self._frame(text, gutters="◆◆"))
+        if review.outcome == "WARN":
+            self.write("\a")
+
+    async def veto(self, request: Request, seconds: float | None) -> None:
+        if seconds is not None:
+            text = f"{request.id}  the agent has the review and must confirm within {seconds:g}s"
+            self.write(self._line("WAITING", text, "1;34"))
+        prompt = self.style("          Type 'c' to cancel this request: ", "2")
+        while (await self._ask(prompt, hold=True)).lower() not in ("c", "cancel"):
+            pass
+
+    def agreed(self, request: Request) -> None:
+        self.write(self._line("AGREED", f"{request.id}  both agents want to run this", "1;34"))
+
     async def approve(self, request: Request, timeout: float) -> Decision:
         prompt = self.style(f"          Execute {request.id}", "1;33")
         if request.sudo:
@@ -230,9 +297,11 @@ class Terminal:
         return "approved" if answer.lower() in ("y", "yes") else "denied"
 
     def started(self, request: Request) -> None:
+        self._release()
         self.log("START", request.id)
 
     def finished(self, request: Request, result: ExecuteResult) -> None:
+        self._release()
         elapsed = f"elapsed={result.duration_ms / 1000:.2f}s"
         if result.status == "completed":
             code = "1;32" if result.exit_code == 0 else "1;33"
@@ -241,6 +310,9 @@ class Terminal:
             self.log(result.status.upper(), f"{request.id}  {elapsed}", "1;31")
             if result.status not in ("denied", "approval_timeout"):
                 self.write(self._frame(result.message))
+        if result.review:
+            count = len(result.review.observations)
+            self.log("FEEDBACK", f"{request.id}  review returned, observations={count}", "2")
         self._preview("STDOUT", result.stdout, result.stdout_truncated)
         self._preview("STDERR", result.stderr, result.stderr_truncated)
 
