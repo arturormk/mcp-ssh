@@ -311,3 +311,9 @@ Before a release, also check by hand, against an account you are authorized to u
 [docs/BLUEPRINT.md](docs/BLUEPRINT.md) holds the original design. It calls the program `ssh-mcp`.
 [docs/BLUEPRINT-AgentReview.md](docs/BLUEPRINT-AgentReview.md) covers the review and possible next steps, and
 [its addendum](docs/BLUEPRINT-AgentReview-Addendum.md) covers feedback and consensus mode.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to contribute and [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+## License
+
+[MIT](LICENSE)
