@@ -71,7 +71,7 @@ Inspect a recovered NTFS image on the desktop and compare it with its source.
 
 # Boundaries
 - Read access only to the original WD disk, its partitions and original images.
-- Save diagnostic reports only under /mnt/sdd/rescue-work/wd-audit/.
+- Save diagnostic reports only under /mnt/data/reports/.
 - No installations, external data transfers, service changes or reboots.
 - Explain any need for elevated privileges to the operator.
 ```

@@ -12,7 +12,7 @@ Working name: **SSH-MCP**. Executable name: `ssh-mcp`.
 
 The operator already has ordinary SSH access to the target, with host identity verified in `known_hosts` and key-based or SSH-agent authentication working.
 
-On the local workstation (e.g. tweek):
+On the local workstation:
 
 ```sh
 ssh-mcp alice@192.0.2.10
@@ -22,7 +22,7 @@ The terminal clearly displays the selected account, IP, port, session identifier
 
 The operator then tells their AI, for example:
 
-> I have started SSH-MCP for satan. Inspect the NTFS recovery image. Do not write to the image or original disk.
+> I have started SSH-MCP for fileserver. Inspect the NTFS recovery image. Do not write to the image or original disk.
 
 The AI calls `session_info`, verifies it is talking to the intended session, and requests a command. By default the operator sees the exact command and approves or rejects it in the server terminal. If approved, SSH runs the command and returns its output to the AI. Only one execution request can be pending or active at a time.
 
@@ -154,7 +154,7 @@ Example result:
   "request_id": "server-assigned-request-id",
   "status": "completed",
   "exit_code": 0,
-  "stdout": "satan\n",
+  "stdout": "fileserver\n",
   "stderr": "",
   "duration_ms": 124,
   "stdout_truncated": false,
@@ -213,7 +213,7 @@ State:     idle — press Ctrl+C to revoke access
            Execute? [y/N] y
 22:48:01  START    a42c
 22:48:01  EXIT     a42c  status=0  elapsed=0.12s
-22:48:01  STDOUT   satan
+22:48:01  STDOUT   fileserver
 ```
 
 - Log command identity, all exact command text before execution (visually escape control characters so untrusted terminal data cannot forge approval messages or change terminal state), target, approval/rejection, start/end timestamps, exit status, duration, timeout, errors and output truncation. Present multiline commands unambiguously, including escaped characters; approve the immutable command shown.

@@ -7,6 +7,8 @@ An agent may be sandboxed and unable to use SSH, or you may simply not want it t
 You see each command and approve or reject it. The agent never gets SSH credentials and cannot
 choose another machine. Press Ctrl+C and its access is gone.
 
+New here? The [project page](https://arturormk.github.io/projects/mcp-ssh/) is a shorter introduction.
+
 ```text
 $ mcp-ssh alice@192.0.2.10
 mcp-ssh 0.1.0
@@ -22,7 +24,7 @@ State:     ready; SSH login not tested yet. Press Ctrl+C to revoke access.
 22:48:03  START    38c79955
 22:48:03  EXIT     38c79955  status=0  elapsed=0.12s
 22:48:03  STDOUT
-          │ satan
+          │ fileserver
 ```
 
 ## Install
@@ -71,7 +73,7 @@ The helper fetches the running session's credential, so there is nothing to copy
 has to exceed the longest command timeout plus 60 seconds for your approval, plus the review timeout if you
 use [`--review`](#review-by-a-second-agent). With the defaults that is 705 seconds.
 
-Then start `mcp-ssh` and tell the agent what you want, for example: *"I started mcp-ssh for satan.
+Then start `mcp-ssh` and tell the agent what you want, for example: *"I started mcp-ssh for fileserver.
 Inspect the NTFS recovery image. Do not write to it."*
 
 Tested with codex-cli 0.180.0, by calling the tools through its app server:
@@ -162,7 +164,7 @@ Inspect a recovered NTFS image and compare it with its source.
 
 # Boundaries
 - Only read the original WD disk, its partitions and images.
-- Save reports only under /mnt/sdd/rescue-work/wd-audit/.
+- Save reports only under /mnt/data/reports/.
 - No installations, external data transfers, service changes or reboots.
 ```
 
