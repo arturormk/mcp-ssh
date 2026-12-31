@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ci/**"]
   pull_request:
 
 permissions:
@@ -27,3 +27,44 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest
+
+  # Installs mcp-ssh in every way that quickstart.sh offers.
+  packages:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: sudo apt-get update && sudo apt-get install --yes rpm shellcheck
+      - run: shellcheck quickstart.sh
+      - name: Install with uv
+        run: |
+          echo 1 | script -qec ./quickstart.sh /dev/null
+          "$(uv tool dir --bin)/mcp-ssh" --version
+      - run: ./quickstart.sh --packages
+      - name: Install and remove the .deb
+        run: |
+          for image in debian:12 ubuntu:24.04 ubuntu:26.04; do
+            echo "== $image"
+            docker run --rm -v "$PWD/dist:/dist:ro" "$image" sh -euc '
+              apt-get update -qq
+              apt-get install -qq --yes --no-install-recommends /dist/*.deb >/dev/null
+              mcp-ssh --version
+              ssh -V
+              apt-get remove -qq --yes mcp-ssh >/dev/null
+              test ! -e /opt/mcp-ssh'
+          done
+      - name: Install and remove the .rpm
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" fedora:latest sh -euc '
+            dnf install --quiet --assumeyes /dist/*.rpm
+            mcp-ssh --version
+            ssh -V
+            dnf remove --quiet --assumeyes mcp-ssh
+            test ! -e /opt/mcp-ssh'

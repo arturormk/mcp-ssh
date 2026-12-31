@@ -281,6 +281,9 @@ Use unit and integration tests with an injectable/fake SSH runner; tests must no
 ## 12. Deliverables and documentation
 
 - Installable `ssh-mcp` CLI with `--help` and `--version`.
+- `quickstart.sh`, which offers to install with uv, or to make a `.deb` or `.rpm` package and then install
+  it. (Added 2026-12-31.) The package bundles the locked dependencies and a private Python in `/opt/mcp-ssh`, because distributions
+  may not have recent enough versions.
 - Source and locked dependencies, clean minimal project structure, test suite and instructions to run it without a real remote host.
 - README: purpose, quickstart, approval/auto examples, one-time local MCP client configuration, SSH key/known-host prerequisites, credential lifecycle, safe terminal behavior, limitations and troubleshooting (server offline, auth refresh, SSH connection failure, busy, timeout).
 - Include security guidance: keep it local; use least-privilege remote accounts; a human launching `--auto` is granting general remote command capability for that account; avoid secrets in commands; do not confuse revocation with undoing an already executed operation.

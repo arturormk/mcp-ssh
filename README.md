@@ -32,8 +32,20 @@ State:     ready; SSH login not tested yet. Press Ctrl+C to revoke access.
 Needs Linux, the OpenSSH client and [uv](https://docs.astral.sh/uv/). From a checkout:
 
 ```sh
-uv tool install .
+./quickstart.sh
 ```
+
+It asks how you want to install mcp-ssh:
+
+- **For your user only, with uv.** Quick, and needs no root. It is the same as `uv tool install .`, and
+  `uv tool uninstall mcp-ssh` removes it.
+- **As a `.deb` or `.rpm` package**, whichever suits your system. It is built in `dist/`, and you are asked
+  again before it is installed.
+
+The package (x86-64 or ARM64) brings its own Python and dependencies in `/opt/mcp-ssh`. They get no
+updates from your distribution, so to update them, rebuild the package from a newer checkout. Remove it with
+`sudo apt remove mcp-ssh` or `sudo dnf remove mcp-ssh`. To make both formats without installing, use
+`./quickstart.sh --packages`; the `.rpm` needs `rpmbuild`.
 
 Plain `ssh` to the target must already work without a password prompt: the host key is in
 `~/.ssh/known_hosts`, and you log in with a default key, an SSH agent or `--identity-file`. Your
@@ -45,12 +57,13 @@ ssh -F /dev/null -o BatchMode=yes alice@192.0.2.10 true
 
 ## Connect ChatGPT / Codex
 
-Do this once. In `~/.codex/config.toml`, with the path that `which mcp-ssh` prints:
+Do this once. In `~/.codex/config.toml`, with the path that `which mcp-ssh` prints
+(`/usr/bin/mcp-ssh` for a package, usually `~/.local/bin/mcp-ssh` with uv):
 
 ```toml
 [mcp_servers.ssh]
 url = "http://127.0.0.1:8765/mcp"
-http_headers_helper = "/home/YOU/.local/bin/mcp-ssh auth-headers"
+http_headers_helper = "/usr/bin/mcp-ssh auth-headers"
 required = false
 startup_timeout_sec = 10
 tool_timeout_sec = 720
@@ -96,7 +109,7 @@ changes on every start, so the client should be able to run `mcp-ssh auth-header
 {"mcpServers": {"ssh": {
   "type": "http",
   "url": "http://127.0.0.1:8765/mcp",
-  "headersHelper": "/home/YOU/.local/bin/mcp-ssh auth-headers"
+  "headersHelper": "/usr/bin/mcp-ssh auth-headers"
 }}}
 ```
 
