@@ -117,6 +117,9 @@ Start only if the local endpoint is available, a single-session lock can be acqu
 
 ## 6. MCP tool contract
 
+> Amended 2026-12-31: there is now a third tool, `resolve_review`, for consensus mode. It is listed in
+> every mode. See [the review addendum](BLUEPRINT-AgentReview-Addendum.md).
+
 Expose precisely these two tools initially. Use structured inputs and structured results (also provide useful textual content if required by the SDK/client). Include meaningful tool descriptions and server instructions.
 
 ### `session_info()`

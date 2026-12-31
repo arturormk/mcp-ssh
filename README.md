@@ -42,6 +42,9 @@ It asks how you want to install mcp-ssh:
 - **As a `.deb` or `.rpm` package**, whichever suits your system. It is built in `dist/`, and you are asked
   again before it is installed.
 
+Install it from a checkout only: the `mcp-ssh` on PyPI is an unrelated project, so do not run
+`uv tool install mcp-ssh` or `pip install mcp-ssh`.
+
 The package (x86-64 or ARM64) brings its own Python and dependencies in `/opt/mcp-ssh`. They get no
 updates from your distribution, so to update them, rebuild the package from a newer checkout. Remove it with
 `sudo apt remove mcp-ssh` or `sudo dnf remove mcp-ssh`. To make both formats without installing, use
@@ -97,7 +100,7 @@ Tested with codex-cli 0.180.0, by calling the tools through its app server:
 | `mcp-ssh` restarted, even for another target | The same chat reconnects by itself |
 | Chat started while `mcp-ssh` was offline | Tools stay missing in that chat. Start `mcp-ssh`, then open a new chat or reload MCP servers |
 
-The ChatGPT desktop app itself has not been tested yet.
+It has also been used from the ChatGPT desktop app in Codex mode.
 
 ### Other clients
 
